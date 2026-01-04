@@ -1,8 +1,10 @@
 import logging
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
-
+from app.api.v1.endpoints.chat import router as chat_router
+from app.api.v1.endpoints.daily_insight import router as daily_insight_router
 from app.core.logger import get_logger
+from app.core.config import settings
 
 logger = get_logger(__name__)
 
@@ -28,3 +30,6 @@ app = FastAPI(
 async def read_root():
     logger.info("Root endpoint accessed.")
     return {"message": "Welcome to the LookUp API!"}
+
+app.include_router(chat_router)
+app.include_router(daily_insight_router)

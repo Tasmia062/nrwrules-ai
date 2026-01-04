@@ -15,6 +15,15 @@ class Settings(BaseSettings):
     LOG_FILE_BACKUP_COUNT: int = 3
     LOG_FILE_ENCODING: str = "utf-8"
 
+    GEMINI_API_KEY: str
+    AZURE_OPENAI_API_KEY: str
+    AZURE_OPENAI_ENDPOINT: str
+    AZURE_OPENAI_API_VERSION: str = "2024-12-01-preview"
+
+    AZURE_CHAT_DEPLOYMENT: str
+    AZURE_EMBEDDING_DEPLOYMENT: str
+    MONGODB_URI: str
+    MONGODB_DB: str
 
     class Config:
         env_file = ".env"
