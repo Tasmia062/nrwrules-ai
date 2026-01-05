@@ -207,7 +207,7 @@ graph.add_node("save_memory", persist_memory)
 graph.set_entry_point("load_memory")
 graph.add_edge("load_memory", "llm")
 graph.add_edge("llm", "save_memory")
-app_graph = graph.compile(store=store)
+#app_graph = graph.compile(store=store)
 
 
 
@@ -225,8 +225,8 @@ async def run_conversation(user_id: str, message: str, pregnancy_week: int = Non
         "response": ""
     }
    
-    result = await app_graph.ainvoke(initial_state)
-    return result["response"]
+    #result = await app_graph.ainvoke(initial_state)
+   # return result["response"]
 
 
 

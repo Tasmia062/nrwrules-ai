@@ -1,6 +1,15 @@
-def emergency_response() -> str:
-    return (
-        "⚠️ This may be a medical emergency.\n\n"
-        "I'm not able to help with emergencies. "
-        "Please seek immediate medical care or contact your doctor or local emergency services."
-    )
+def emergency_response(emergency_number: str) -> str:
+    return f"""
+🚨🚨🚨 EMERGENCY 🚨🚨🚨
+
+THIS IS A MEDICAL EMERGENCY.
+
+CALL **{emergency_number}** IMMEDIATELY.
+DO NOT WAIT.
+DO NOT USE THIS CHAT.
+
+Go to the nearest hospital NOW.
+
+Mamabot cannot help in emergencies.
+"""
+

@@ -1,7 +1,8 @@
 def pregnancy_insights_by_week(week: int) -> dict:
     if 1 <= week <= 12:
         return {
-            "trimester": "first",
+            "mode": "pregnancy",
+            "phase": "first trimester",
             "focus": [
                 "early fetal development",
                 "fatigue and nausea",
@@ -15,7 +16,8 @@ def pregnancy_insights_by_week(week: int) -> dict:
 
     elif 13 <= week <= 27:
         return {
-            "trimester": "second",
+            "mode": "pregnancy",
+            "phase": "second trimester",
             "focus": [
                 "body changes",
                 "safe exercise",
@@ -29,7 +31,8 @@ def pregnancy_insights_by_week(week: int) -> dict:
 
     else:
         return {
-            "trimester": "third",
+            "mode": "pregnancy",
+            "phase": "third trimester",
             "focus": [
                 "delivery preparation",
                 "sleep issues",
@@ -41,32 +44,45 @@ def pregnancy_insights_by_week(week: int) -> dict:
             "insight_intent": "comfort and preparation"
         }
     
-def postpartum_insights_by_day(day: int) -> dict:
+def postpartum_insights_by_day(
+    day: int,
+    delivery_type: str,
+) -> dict:
+
+    delivery_label = (
+        "vaginal delivery recovery"
+        if delivery_type == "vaginal"
+        else "cesarean recovery"
+    )
+
     if 1 <= day <= 14:
         return {
             "mode": "postpartum",
-            "trimester": "early postpartum",
+            "phase": "early postpartum",
             "focus": [
                 "physical recovery",
+                delivery_label,
                 "emotional adjustment",
-                "infant care basics",
-                "self-care tips"
+                "basic newborn care",
+                "rest and self-care",
             ],
             "tone": "gentle, supportive, reassuring",
-            "avoid": ["pregnancy", "labor", "delivery"],
-            "insight_intent": "comfort and reassurance"
+            "avoid": ["pregnancy", "labor"],
+            "insight_intent": "comfort and reassurance",
         }
-    else:
-        return {
-            "mode": "postpartum",
-            "trimester": "late postpartum",
-            "focus": [
-                "bonding with baby",
-                "managing sleep deprivation",
-                "returning to routine",
-                "seeking support"
-            ],
-            "tone": "encouraging, practical",   
-            "avoid": ["pregnancy", "labor", "delivery"],
-            "insight_intent": "confidence and balance"
-        }    
+
+    return {
+        "mode": "postpartum",
+        "phase": "late postpartum",
+        "focus": [
+            "healing progress",
+            "bonding with baby",
+            "managing fatigue",
+            "returning to daily routine",
+            "asking for support",
+        ],
+        "tone": "encouraging, practical",
+        "avoid": ["pregnancy", "labor"],
+        "insight_intent": "confidence and balance",
+    }
+
