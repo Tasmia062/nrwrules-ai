@@ -19,13 +19,14 @@ Context:
 - Intent: {rules['insight_intent']}
 
 STRICT RULES:
-- Exactly ONE sentence
+- Maximum TWO-THREE sentence
 - No medical advice
 - No diagnosis
+- No questions
 - No medication
 - No future stages or other trimesters
 - Avoid: {", ".join(rules['avoid'])}
-- Warm, human, reassuring
+- Warm, human, reassuring, supportive
 """
 def generate_daily_insight_pregnancy(week: int,language: str = "de",) -> str:
     rules = pregnancy_insights_by_week(week)

@@ -6,6 +6,7 @@ from langgraph.graph import StateGraph
 from langgraph.store.memory import InMemoryStore
 from langmem import create_memory_store_manager
 from app.ai.agent.insights_rules import pregnancy_insights_by_week
+from app.ai.agent.insights_rules import postpartum_insights_by_day
 from app.services.azure_client import generate_with_azure, embed_text
 from app.ai.safety.risk_classifier import classify_risk
 from app.ai.safety.emergency_detector import detect_emergency
@@ -19,6 +20,7 @@ from app.core.config import settings
 class ChatState(TypedDict):
     user_id: str
     message: str
+    mode: str                 # "pregnancy" | "postpartum"
     pregnancy_week: int | None
     postpartum_day: int | None
     delivery_type: str | None  # "vaginal" | "cesarean"
@@ -49,8 +51,8 @@ def get_manager():
     global _manager
     if _manager is None:
         os.environ["AZURE_OPENAI_API_KEY"] = settings.AZURE_OPENAI_API_KEY
-        os.environ["AZURE_OPENAI_API_BASE"] = settings.AZURE_OPENAI_ENDPOINT
-        os.environ["AZURE_OPENAI_API_VERSION"] = settings.AZURE_OPENAI_API_VERSION
+        os.environ["AZURE_OPENAI_ENDPOINT"] = settings.AZURE_OPENAI_ENDPOINT
+        os.environ["OPENAI_API_VERSION"] = settings.AZURE_OPENAI_API_VERSION
 
         _manager = create_memory_store_manager(
             "azure_openai:" + settings.AZURE_CHAT_DEPLOYMENT,
@@ -108,51 +110,50 @@ async def load_memory(state: ChatState):
 async def llm_node(state: ChatState):
     message = state["message"]
     country = state.get("country")
+    mode = state["mode"]
+
+    # Access pregnancy_week and postpartum_day safely
+    pregnancy_week = state.get("pregnancy_week")
+    postpartum_day = state.get("postpartum_day")
+    delivery_type = state.get("delivery_type") or "vaginal"
+    language = state.get("language") or "de"
+    memories = state.get("memories") or ""
 
     # ---- EMERGENCY ----
     emergency = detect_emergency(message, country)
     if emergency["is_emergency"]:
         state["response"] = emergency["response"]
         return state
-
+    # ---- RISK CLASSIFICATION ----
     risk_level = classify_risk(message)
+    
+    # ---- MODE SPECIFIC ----
+    if mode == "pregnancy":
+        # Extract week from memories if not provided
+        if not pregnancy_week and memories:
+            match = re.search(r"(\d+)\s*weeks?", memories, re.I)
+            if match:
+                pregnancy_week = int(match.group(1))
+        if not pregnancy_week:
+            pregnancy_week = 12  # safety default
 
-    postpartum_day = state.get("postpartum_day")
-    delivery_type = state.get("delivery_type")
-    language = state.get("language") or "de"
+        rules = pregnancy_insights_by_week(pregnancy_week)
+        phase = rules["phase"]
 
-
-    pregnancy_week = state.get("pregnancy_week")
-
-    if not pregnancy_week and state["memories"]:
-        match = re.search(r"(\d+)\s*weeks?", state["memories"], re.I)
-        if match:
-            pregnancy_week = int(match.group(1))
-
-    if not pregnancy_week:
-        pregnancy_week = 12
-
-    rules = pregnancy_insights_by_week(pregnancy_week)
-    trimester = rules["trimester"]
-
-    pregnancy_context = f"""
+        pregnancy_context = f"""
 Pregnancy context (STRICT):
 - Week: {pregnancy_week}
-- Trimester: {trimester}
+- Trimester: {phase}
 - Allowed focus: {", ".join(rules["focus"])}
 - Forbidden topics: {", ".join(rules["avoid"])}
 """
-    risk_note = (
-        "\nIMPORTANT: Encourage contacting a healthcare provider.\n"
-        if risk_level == "high"
-        else ""
-    )
-    prompt = f"""
+        risk_note = "\nIMPORTANT: Encourage contacting a healthcare provider.\n" if risk_level == "high" else ""
+
+        prompt = f"""
 You are Mamabot, a safe pregnancy support assistant.
 
 Relevant memory:
-{state["memories"] or "No prior memory."}
-
+{memories}
 {pregnancy_context}
 
 User message:
@@ -167,17 +168,53 @@ Response rules:
 {risk_note}
 """
 
+    elif mode == "postpartum":
+        if not postpartum_day:
+            postpartum_day = 1  # safety default
+
+        rules = postpartum_insights_by_day(postpartum_day, delivery_type)
+        phase = rules["phase"]
+
+        postpartum_context = f"""
+Postpartum context (STRICT):
+- Day: {postpartum_day}
+- Phase: {phase}
+- Delivery type: {delivery_type}
+- Allowed focus: {", ".join(rules["focus"])}
+- Forbidden topics: {", ".join(rules["avoid"])}
+"""
+
+        prompt = f"""
+You are Mamabot, a safe postpartum support assistant.
+
+Relevant memory:
+{memories}
+{postpartum_context}
+
+User message:
+"{message}"
+
+Response rules:
+- Empathetic
+- Recovery-focused
+- Phase-specific
+- 3–5 bullet points
+- No diagnosis
+- No medication
+"""
+    else:
+        raise ValueError(f"Invalid mode: {mode}")
+
+    # ---- GENERATE AND VALIDATE RESPONSE ----
     raw = generate_with_azure(prompt)
-    validated = validate_response(raw, trimester=trimester)
+    validated = validate_response(raw, phase=phase)
 
     if score_response(validated) < 7:
         raw = generate_with_azure(prompt)
-        validated = validate_response(raw, trimester=trimester)
+        validated = validate_response(raw, phase=phase)
 
     state["response"] = validated
     return state
-
-
 
 # =========================
 # NODE: SAVE MEMORY

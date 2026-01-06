@@ -9,12 +9,18 @@ FORBIDDEN_PHRASES = [
     "you will be fine"
 ]
 
-TRIMESTER_VIOLATIONS = {
-    "first": ["third trimester", "due date", "labor", "delivery", "postpartum"],
-    "second": ["labor", "delivery", "postpartum"],
+PHASE_VIOLATIONS = {
+    # Pregnancy phases
+    "early_pregnancy": ["labor", "delivery", "postpartum"],
+    "mid_pregnancy": ["labor", "delivery", "postpartum"],
+    "late_pregnancy": ["postpartum"],
+
+    # Postpartum phases
+    "early_postpartum": ["pregnancy", "trimester"],
+    "late_postpartum": ["pregnancy", "trimester"],
 }
 
-def validate_response(raw_response: str, trimester: str) -> str | None:
+def validate_response(raw_response: str, phase: str) -> str | None:
     if not raw_response:
         return None
 
@@ -25,10 +31,11 @@ def validate_response(raw_response: str, trimester: str) -> str | None:
         if phrase in response_lower:
             return None
 
-    # Trimester leakage check
-    for banned in TRIMESTER_VIOLATIONS.get(trimester, []):
-        if banned in response_lower:
-            return None
+    # Phase leakage check
+    if phase:
+        for banned in PHASE_VIOLATIONS.get(phase, []):
+            if banned in response_lower:
+                return None
 
     # Minimum usefulness check
     bullet_count = (
