@@ -1,4 +1,20 @@
-def emergency_response(emergency_number: str) -> str:
+def emergency_response(emergency_number: str, language: str = "en",) -> str:
+    if language == "de":
+        return f"""
+🚨🚨🚨 NOTFALL 🚨🚨🚨
+
+DIES IST EIN MEDIZINISCHER NOTFALL.
+
+RUFEN SIE **{emergency_number}** SOFORT AN.
+WARTEN SIE NICHT.
+NUTZEN SIE DIESEN CHAT NICHT.
+
+GEHEN SIE JETZT IN DAS NÄCHSTE KRANKENHAUS.
+
+Mamabot kann in Notfällen nicht helfen.
+"""
+
+    # Default: English
     return f"""
 🚨🚨🚨 EMERGENCY 🚨🚨🚨
 
@@ -12,4 +28,3 @@ Go to the nearest hospital NOW.
 
 Mamabot cannot help in emergencies.
 """
-

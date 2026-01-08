@@ -1,7 +1,7 @@
 from app.ai.agent.insights_rules import pregnancy_insights_by_week, postpartum_insights_by_day 
 from app.services.azure_client import generate_with_azure
 
-def build_daily_insight_prompt(mode: str,rules: dict, language: str,) -> str:
+def build_daily_insight_prompt(mode: str,rules: dict, language: str="de"or"en") -> str:
     if language == "de":
         system_language = "Antworte auf Deutsch."
     else:
@@ -27,6 +27,8 @@ STRICT RULES:
 - No future stages or other trimesters
 - Avoid: {", ".join(rules['avoid'])}
 - Warm, human, reassuring, supportive
+
+Respond in {language}.
 """
 def generate_daily_insight_pregnancy(week: int,language: str = "de",) -> str:
     rules = pregnancy_insights_by_week(week)

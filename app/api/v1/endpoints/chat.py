@@ -1,9 +1,12 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from typing import Literal, Optional
-from app.ai.agent.graph import app_graph
+from app.ai.agent.graph import get_app_graph, initialize_graph
 
 router = APIRouter()
+
+# Global flag to ensure graph is initialized only once
+_graph_initialized = False
 
 class ChatRequest(BaseModel):
     user_id: str
@@ -41,8 +44,21 @@ class ChatRequest(BaseModel):
 
 @router.post("/chat")
 async def chat(payload: ChatRequest):
+    global _graph_initialized
+    
     try:
-        result = await app_graph.ainvoke({
+        # 🔹 Initialize graph on first request (lazy initialization)
+        if not _graph_initialized:
+            initialize_graph()
+            _graph_initialized = True
+        
+        # 🔹 Get the compiled graph (synchronous)
+        graph = get_app_graph()
+        
+        config = {"configurable": {"thread_id": payload.user_id}}
+        
+        # 🔹 Invoke the graph asynchronously
+        result = await graph.ainvoke({
             "user_id": payload.user_id,
             "message": payload.message,
             "mode": payload.mode,
@@ -51,12 +67,22 @@ async def chat(payload: ChatRequest):
             "delivery_type": payload.delivery_type,
             "language": payload.language,
             "country": payload.country,
-        })
+            "is_emergency": False, # ✅ default
+        },
+        config=config
+        )
 
         return {
             "provider": "azure_openai",
-            "response": result["response"]
+            "response": result["response"],
+            "is_emergency": result.get("is_emergency")
         }
 
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        # Log the full error for debugging
+        import traceback
+        print(f"Error in chat endpoint: {str(e)}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")

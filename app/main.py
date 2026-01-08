@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from app.api.v1.endpoints.chat import router as chat_router
 from app.api.v1.endpoints.daily_insight import router as daily_insight_router
 from app.core.logger import get_logger
+from app.api.v1.endpoints.postpartum_tip import router as postpartum_tip_router
 from app.core.config import settings
 
 logger = get_logger(__name__)
@@ -33,3 +34,4 @@ async def read_root():
 
 app.include_router(chat_router)
 app.include_router(daily_insight_router)
+app.include_router(postpartum_tip_router)
