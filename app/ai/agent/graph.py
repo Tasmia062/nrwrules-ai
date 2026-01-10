@@ -1,7 +1,10 @@
 import os
-import re
+
 from typing import TypedDict, Optional
 from langgraph.graph import StateGraph, END
+from langgraph.store.mongodb import MongoDBStore
+from langgraph.checkpoint.mongodb import MongoDBSaver
+from pymongo import AsyncMongoClient
 from langmem import create_memory_store_manager
 
 from app.ai.agent.insights_rules import (
@@ -18,8 +21,10 @@ from app.core.config import settings
 # =========================
 # GLOBAL VARIABLES
 # =========================
-_memory_manager = None
 _app_graph = None
+_memory_manager = None
+_checkpointer = None
+_mongo_client = None
 
 
 # =========================
@@ -33,11 +38,19 @@ class ChatState(TypedDict):
     postpartum_day: int | None
     delivery_type: str | None  # "vaginal" | "cesarean"
     language: str | None       # "de" | "en"
+    country: str | None        # "DE" | "AT" | "CH" 
     memories: str
     response: str
-    country: str | None
     is_emergency: bool #REQUIRED 
 
+
+def build_config(user_id: str):
+    return {
+        "configurable": {
+            "thread_id": user_id,
+            "checkpoint_ns": "mamabot",
+        }
+    }
 
 def get_memory_manager():
     global _memory_manager
@@ -48,31 +61,43 @@ def get_memory_manager():
         os.environ["AZURE_OPENAI_ENDPOINT"] = settings.AZURE_OPENAI_ENDPOINT
         os.environ["OPENAI_API_VERSION"] = settings.AZURE_OPENAI_API_VERSION
 
-        try:
-            # ✅ Only positional for model, namespace is keyword-only
-            _memory_manager = create_memory_store_manager(
-                f"azure_openai:{settings.AZURE_EMBEDDING_DEPLOYMENT}",
-                namespace=("mamabot_memories", "{langgraph_user_id}")
-            )
-        except Exception as e:
-            # 🔴 Fail early and log
-            print(f"[get_memory_manager] Failed to create memory manager: {e}")
-            _memory_manager = None
+        if _mongo_client is None:
+            _mongo_client = AsyncMongoClient(settings.MONGODB_URI)
 
-        if _memory_manager is None:
-            # This will prevent further crashing
-            print("[get_memory_manager] Warning: memory manager is None. Memory will be skipped.")
+        # Create MongoDB store for LangMem
+        store = MongoDBStore(
+            _mongo_client,
+            db_name=settings.MONGODB_DB,
+            collection_name=settings.MONGODB_COLLECTION,
+            #ensure_indexes=False,
+        )
+
+
+        _memory_manager = create_memory_store_manager(
+            f"azure_openai:{settings.AZURE_EMBEDDING_DEPLOYMENT}",
+            store=store,
+            namespace=("mamabot_memories", "{thread_id}"),
+        )
+        print("[get_memory_manager] LangMem MongoDB memory initialized")
 
     return _memory_manager
 
+# ======================================================
+# MONGODB CHECKPOINTER
+# ======================================================
+def get_checkpointer():
+    global _checkpointer, _mongo_client
 
-def build_config(user_id: str):
-    return {
-        "configurable": {
-            "langgraph_user_id": user_id,
-            "thread_id": user_id,
-        }
-    }
+    if _checkpointer is None:
+        if _mongo_client is None:
+            _mongo_client = AsyncMongoClient(settings.MONGODB_URI)
+
+        _checkpointer = MongoDBSaver(
+            _mongo_client,
+            db_name=settings.MONGODB_DB,
+        )
+
+    return _checkpointer
 
 
 # =========================
@@ -80,11 +105,6 @@ def build_config(user_id: str):
 # =========================
 async def load_memory(state: ChatState):
     mem_manager = get_memory_manager()
-    if not mem_manager or not hasattr(mem_manager, "asearch"):
-        # Memory manager missing → skip memory
-        state["memories"] = ""
-        return state
-
     try:
         memories = await mem_manager.asearch(
             query=state["message"],
@@ -92,9 +112,10 @@ async def load_memory(state: ChatState):
         )
         state["memories"] = memories or ""
     except Exception as e:
-        print(f"[load_memory] Memory fetch failed: {e}")
+        print(f"[load_memory] failed: {e}")
         state["memories"] = ""
     return state
+
 
 # =========================
 # EMERGENCY NODE (NO AI)
@@ -124,13 +145,13 @@ async def llm_node(state: ChatState):
     message = state["message"]
     country = state.get("country")
     mode = state["mode"]
+    language = state.get("language") or "de"
+    memories = state.get("memories") or ""
 
     # Access pregnancy_week and postpartum_day safely
     pregnancy_week = state.get("pregnancy_week")
     postpartum_day = state.get("postpartum_day")
     delivery_type = state.get("delivery_type") or "vaginal"
-    language = state.get("language") or "de"
-    memories = state.get("memories") or ""
     
     risk_level = classify_risk(message)
 
@@ -211,12 +232,7 @@ Rules:
 async def persist_memory(state: ChatState):
     if state.get("is_emergency"):
         return state
-
     mem_manager = get_memory_manager()
-    if not mem_manager or not hasattr(mem_manager, "ainvoke"):
-        print("[persist_memory] Memory manager missing → skipping save")
-        return state
-
     try:
         await mem_manager.ainvoke(
             {
@@ -228,18 +244,14 @@ async def persist_memory(state: ChatState):
             config=build_config(state["user_id"]),
         )
     except Exception as e:
-        print(f"[persist_memory] Memory save failed: {e}")
+        print(f"[persist_memory] failed: {e}")
     return state
 
 
 # =========================
-# GRAPH INIT (WITHOUT CHECKPOINTER)
+# GRAPH INIT (WITH MONGODB CHECKPOINTER)
 # =========================
 def initialize_graph():
-    """
-    Initialize the graph without checkpointer.
-    Call this once during app startup.
-    """
     global _app_graph
 
     if _app_graph is not None:
@@ -256,19 +268,11 @@ def initialize_graph():
     graph.add_edge("llm", "save_memory")
     graph.add_edge("save_memory", END)
 
-    # Compile graph WITHOUT checkpointer
-    # Note: Memory is handled by langmem, not by checkpointer
-    _app_graph = graph.compile()
-
+    _app_graph = graph.compile(
+        checkpointer=get_checkpointer()
+    )
 
 def get_app_graph():
-    """
-    Returns the compiled graph (synchronous).
-    Must call initialize_graph() first during app startup.
-    """
-    global _app_graph
-    
     if _app_graph is None:
-        raise RuntimeError("Graph not initialized. Call initialize_graph() during app startup.")
-    
+        raise RuntimeError("Graph not initialized")
     return _app_graph
