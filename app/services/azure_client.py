@@ -45,18 +45,6 @@ def generate_with_azure(prompt: str) -> str:
     except Exception as e:
         raise AzureError(str(e))
 
-def embed_text(text: str) -> list[float]:
-    try:
-        client = get_azure_client()
-        response = client.embeddings.create(
-            model=settings.AZURE_EMBEDDING_DEPLOYMENT,  # DEPLOYMENT NAME
-            input=text
-        )
-        embedding = response.data[0].embedding
-        return embedding
-    except Exception as e:
-        raise AzureError(f"Failed to generate embedding: {str(e)}")
-    
 def embed_text(text: str) -> list[list[float]]:
     try:
         client = get_azure_client()

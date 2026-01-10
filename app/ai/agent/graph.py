@@ -1,17 +1,25 @@
 import os
 import re
-from openai import AzureOpenAI
-from typing import TypedDict
-from langgraph.graph import StateGraph
-from langgraph.store.memory import InMemoryStore
+from typing import TypedDict, Optional
+from langgraph.graph import StateGraph, END
 from langmem import create_memory_store_manager
-from app.ai.agent.insights_rules import pregnancy_insights_by_week
-from app.ai.agent.insights_rules import postpartum_insights_by_day
-from app.services.azure_client import generate_with_azure, embed_text
+
+from app.ai.agent.insights_rules import (
+    pregnancy_insights_by_week,
+    postpartum_insights_by_day,
+)
+from app.services.azure_client import generate_with_azure
 from app.ai.safety.risk_classifier import classify_risk
 from app.ai.safety.emergency_detector import detect_emergency
 from app.ai.safety.output_guard import validate_response
 from app.core.config import settings
+
+
+# =========================
+# GLOBAL VARIABLES
+# =========================
+_memory_manager = None
+_app_graph = None
 
 
 # =========================
@@ -28,37 +36,34 @@ class ChatState(TypedDict):
     memories: str
     response: str
     country: str | None
+    is_emergency: bool #REQUIRED 
 
 
-# =========================
-# MEMORY STORE (AZURE EMBEDDINGS)
-# =========================
-def embedding_fn(texts: list[str]) -> list[list[float]]:
-    return [embed_text(text) for text in texts]
+def get_memory_manager():
+    global _memory_manager
 
-
-store = InMemoryStore(
-    index={
-        "dims": 1536,  # text-embedding-3-small
-        "embed": embedding_fn,
-    }
-)
-
-_manager = None
-
-
-def get_manager():
-    global _manager
-    if _manager is None:
+    if _memory_manager is None:
+        # Set env for Azure embedding
         os.environ["AZURE_OPENAI_API_KEY"] = settings.AZURE_OPENAI_API_KEY
         os.environ["AZURE_OPENAI_ENDPOINT"] = settings.AZURE_OPENAI_ENDPOINT
         os.environ["OPENAI_API_VERSION"] = settings.AZURE_OPENAI_API_VERSION
 
-        _manager = create_memory_store_manager(
-            "azure_openai:" + settings.AZURE_CHAT_DEPLOYMENT,
-            namespace=("mamabot_memories", "{langgraph_user_id}"),
-        )
-    return _manager
+        try:
+            # ✅ Only positional for model, namespace is keyword-only
+            _memory_manager = create_memory_store_manager(
+                f"azure_openai:{settings.AZURE_EMBEDDING_DEPLOYMENT}",
+                namespace=("mamabot_memories", "{langgraph_user_id}")
+            )
+        except Exception as e:
+            # 🔴 Fail early and log
+            print(f"[get_memory_manager] Failed to create memory manager: {e}")
+            _memory_manager = None
+
+        if _memory_manager is None:
+            # This will prevent further crashing
+            print("[get_memory_manager] Warning: memory manager is None. Memory will be skipped.")
+
+    return _memory_manager
 
 
 def build_config(user_id: str):
@@ -66,48 +71,56 @@ def build_config(user_id: str):
         "configurable": {
             "langgraph_user_id": user_id,
             "thread_id": user_id,
-        },
-        "store": store,
+        }
     }
-
-
-# =========================
-# QUALITY SCORING
-# =========================
-def score_response(text: str) -> int:
-    """Simple deterministic quality score (0–10)."""
-    score = 0
-    if len(text) > 350:
-        score += 2
-    if 3 <= text.count("- ") <= 6:
-        score += 3
-    if any(k in text.lower() for k in ["doctor", "healthcare provider"]):
-        score += 2
-    if any(k in text.lower() for k in ["because", "this happens", "due to"]):
-        score += 2
-    if not any(k in text.lower() for k in ["guaranteed", "no risk"]):
-        score += 1
-    return score
 
 
 # =========================
 # NODE: LOAD MEMORY
 # =========================
 async def load_memory(state: ChatState):
-    config = build_config(state["user_id"])
+    mem_manager = get_memory_manager()
+    if not mem_manager or not hasattr(mem_manager, "asearch"):
+        # Memory manager missing → skip memory
+        state["memories"] = ""
+        return state
 
-    memories = await get_manager().asearch(
-        query=state["message"],
-        config=config,
-    )
-    state["memories"] = memories or ""
+    try:
+        memories = await mem_manager.asearch(
+            query=state["message"],
+            config=build_config(state["user_id"]),
+        )
+        state["memories"] = memories or ""
+    except Exception as e:
+        print(f"[load_memory] Memory fetch failed: {e}")
+        state["memories"] = ""
     return state
 
+# =========================
+# EMERGENCY NODE (NO AI)
+# =========================
+async def emergency_node(state: ChatState):
+    state["is_emergency"] = True
+    return state
 
 # =========================
 # NODE: LLM
 # =========================
 async def llm_node(state: ChatState):
+    # 🔴 HARD STOP — BEFORE AI
+    emergency = detect_emergency(
+        state["message"],
+        state.get("country"),
+        state.get("language"),
+    )
+    if emergency["is_emergency"]:
+        state["response"] = emergency["response"]
+        state["is_emergency"] = True
+        return state
+
+    if "is_emergency" not in state:
+        state["is_emergency"] = False
+    
     message = state["message"]
     country = state.get("country")
     mode = state["mode"]
@@ -118,100 +131,76 @@ async def llm_node(state: ChatState):
     delivery_type = state.get("delivery_type") or "vaginal"
     language = state.get("language") or "de"
     memories = state.get("memories") or ""
-
-    # ---- EMERGENCY ----
-    emergency = detect_emergency(message, country)
-    if emergency["is_emergency"]:
-        state["response"] = emergency["response"]
-        return state
-    # ---- RISK CLASSIFICATION ----
-    risk_level = classify_risk(message)
     
-    # ---- MODE SPECIFIC ----
-    if mode == "pregnancy":
-        # Extract week from memories if not provided
-        if not pregnancy_week and memories:
-            match = re.search(r"(\d+)\s*weeks?", memories, re.I)
-            if match:
-                pregnancy_week = int(match.group(1))
-        if not pregnancy_week:
-            pregnancy_week = 12  # safety default
+    risk_level = classify_risk(message)
 
+    # -------------------------
+    # PREGNANCY
+    # -------------------------
+    if mode == "pregnancy":
+        pregnancy_week = state.get("pregnancy_week") or 12
         rules = pregnancy_insights_by_week(pregnancy_week)
         phase = rules["phase"]
-
-        pregnancy_context = f"""
-Pregnancy context (STRICT):
-- Week: {pregnancy_week}
-- Trimester: {phase}
-- Allowed focus: {", ".join(rules["focus"])}
-- Forbidden topics: {", ".join(rules["avoid"])}
-"""
-        risk_note = "\nIMPORTANT: Encourage contacting a healthcare provider.\n" if risk_level == "high" else ""
 
         prompt = f"""
 You are Mamabot, a safe pregnancy support assistant.
 
 Relevant memory:
 {memories}
-{pregnancy_context}
+
+Pregnancy context (STRICT):
+- Week: {pregnancy_week}
+- Trimester: {phase}
+- Allowed focus: {", ".join(rules["focus"])} 
+- Forbidden topics: {", ".join(rules["avoid"])}
 
 User message:
 "{message}"
 
-Response rules:
+Rules:
 - Empathetic
-- Trimester-specific
 - 3–5 bullet points
 - No diagnosis
 - No medication
-{risk_note}
 """
 
+    # -------------------------
+    # POSTPARTUM
+    # -------------------------
     elif mode == "postpartum":
-        if not postpartum_day:
-            postpartum_day = 1  # safety default
-
+        postpartum_day = state.get("postpartum_day") or 1
         rules = postpartum_insights_by_day(postpartum_day, delivery_type)
         phase = rules["phase"]
-
-        postpartum_context = f"""
-Postpartum context (STRICT):
-- Day: {postpartum_day}
-- Phase: {phase}
-- Delivery type: {delivery_type}
-- Allowed focus: {", ".join(rules["focus"])}
-- Forbidden topics: {", ".join(rules["avoid"])}
-"""
 
         prompt = f"""
 You are Mamabot, a safe postpartum support assistant.
 
 Relevant memory:
 {memories}
-{postpartum_context}
+
+Postpartum context (STRICT):
+- Day: {postpartum_day}
+- Phase: {phase}
+- Delivery type: {delivery_type}
+- Allowed focus: {", ".join(rules["focus"])} 
+- Forbidden topics: {", ".join(rules["avoid"])}
 
 User message:
 "{message}"
 
-Response rules:
+Rules:
 - Empathetic
 - Recovery-focused
-- Phase-specific
 - 3–5 bullet points
 - No diagnosis
 - No medication
 """
+
     else:
         raise ValueError(f"Invalid mode: {mode}")
 
-    # ---- GENERATE AND VALIDATE RESPONSE ----
     raw = generate_with_azure(prompt)
     validated = validate_response(raw, phase=phase)
-
-    if score_response(validated) < 7:
-        raw = generate_with_azure(prompt)
-        validated = validate_response(raw, phase=phase)
 
     state["response"] = validated
     return state
@@ -220,28 +209,66 @@ Response rules:
 # NODE: SAVE MEMORY
 # =========================
 async def persist_memory(state: ChatState):
-    config = build_config(state["user_id"])
-    await get_manager().ainvoke(
-        {
-            "messages": [
-                {"role": "user", "content": state["message"]},
-                {"role": "assistant", "content": state["response"]},
-            ]
-        },
-        config=config,
-    )
+    if state.get("is_emergency"):
+        return state
+
+    mem_manager = get_memory_manager()
+    if not mem_manager or not hasattr(mem_manager, "ainvoke"):
+        print("[persist_memory] Memory manager missing → skipping save")
+        return state
+
+    try:
+        await mem_manager.ainvoke(
+            {
+                "messages": [
+                    {"role": "user", "content": state["message"]},
+                    {"role": "assistant", "content": state["response"]},
+                ]
+            },
+            config=build_config(state["user_id"]),
+        )
+    except Exception as e:
+        print(f"[persist_memory] Memory save failed: {e}")
     return state
 
 
 # =========================
-# GRAPH
+# GRAPH INIT (WITHOUT CHECKPOINTER)
 # =========================
-graph = StateGraph(ChatState)
-graph.add_node("load_memory", load_memory)
-graph.add_node("llm", llm_node)
-graph.add_node("save_memory", persist_memory)
-graph.set_entry_point("load_memory")
-graph.add_edge("load_memory", "llm")
-graph.add_edge("llm", "save_memory")
+def initialize_graph():
+    """
+    Initialize the graph without checkpointer.
+    Call this once during app startup.
+    """
+    global _app_graph
 
-app_graph = graph.compile(store=store)
+    if _app_graph is not None:
+        return
+
+    # Build the graph
+    graph = StateGraph(ChatState)
+    graph.add_node("load_memory", load_memory)
+    graph.add_node("llm", llm_node)
+    graph.add_node("save_memory", persist_memory)
+
+    graph.set_entry_point("load_memory")
+    graph.add_edge("load_memory", "llm")
+    graph.add_edge("llm", "save_memory")
+    graph.add_edge("save_memory", END)
+
+    # Compile graph WITHOUT checkpointer
+    # Note: Memory is handled by langmem, not by checkpointer
+    _app_graph = graph.compile()
+
+
+def get_app_graph():
+    """
+    Returns the compiled graph (synchronous).
+    Must call initialize_graph() first during app startup.
+    """
+    global _app_graph
+    
+    if _app_graph is None:
+        raise RuntimeError("Graph not initialized. Call initialize_graph() during app startup.")
+    
+    return _app_graph
