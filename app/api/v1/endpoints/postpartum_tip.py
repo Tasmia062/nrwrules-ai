@@ -2,7 +2,7 @@ from fastapi import APIRouter, Query
 from app.schemas.postpartum_tip_schema import DailyPostpartumTipResponse
 from app.services.postpartum_tip_service import generate_daily_tip
 
-router = APIRouter()
+router = APIRouter(tags=["Postpartum Tips"])
 
 @router.get("/postpartum/daily-tip", response_model=DailyPostpartumTipResponse)
 async def daily_postpartum_tip(
