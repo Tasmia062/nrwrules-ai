@@ -1,0 +1,47 @@
+[
+  {
+    "id": "pillow_01",
+    "title": "Pregnancy Support Pillow",
+    "category": "sleep_support",
+    "affiliate_link": "https://amzn.to/3LOt9ij",
+    "image_url": null,
+    "min_week": 18,
+    "max_week": 40
+  },
+  {
+    "id": "iron_01",
+    "title": "Iron & Folate Supplement",
+    "category": "supplements",
+    "affiliate_link": "https://a.co/d/hydJNqR",
+    "image_url": null,
+    "min_week": 1,
+    "max_week": 40
+  },
+  {
+    "id": "stretch_cream",
+    "title": "Stretch Mark Prevention Cream",
+    "category": "skincare",
+    "affiliate_link": "https://a.co/d/9Xm5AsG",
+    "image_url": null,
+    "min_week": 12,
+    "max_week": 40
+  },
+  {
+    "id": "belly_band",
+    "title": "Maternity Belly Support Band",
+    "category": "body_support",
+    "affiliate_link": "https://a.co/d/avDeWUb",
+    "image_url": null,
+    "min_week": 20,
+    "max_week": 36
+  },
+  {
+    "id": "prenatal_vitamins",
+    "title": "Prenatal Multivitamins",
+    "category": "supplements",
+    "affiliate_link": "https://a.co/d/hydJNqR",
+    "image_url": null,
+    "min_week": 1,
+    "max_week": 40
+  }
+]
