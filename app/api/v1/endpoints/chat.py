@@ -2,6 +2,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from typing import Literal, Optional
 from app.ai.agent.graph import get_app_graph, initialize_graph
+from app.constants.dietary_preferences import DietaryPreference
+from app.schemas.personalized import (
+    AITone,
+    SupportType
+)
 
 router = APIRouter()
 
@@ -22,6 +27,10 @@ class ChatRequest(BaseModel):
 
     language: Optional[str] = "de"
     country: Optional[str] = None
+
+    tone_of_ai: Optional[AITone] = AITone.EMPATHETIC
+    support_type: Optional[SupportType] = SupportType.EMOTIONAL
+    dietary_preference: Optional[DietaryPreference] = DietaryPreference.NO_RESTRICTION
 
     @model_validator(mode="after")
     def validate_mode_fields(self):

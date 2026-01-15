@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     AZURE_EMBEDDING_DEPLOYMENT: str
     MONGODB_URI: str
     MONGODB_DB: str
+    MONGODB_COLLECTION: str
 
     class Config:
         env_file = ".env"
