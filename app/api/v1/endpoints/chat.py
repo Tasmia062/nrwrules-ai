@@ -8,7 +8,7 @@ from app.schemas.personalized import (
     SupportType
 )
 
-router = APIRouter()
+router = APIRouter(tags=["MamaBot"])
 
 # Global flag to ensure graph is initialized only once
 _graph_initialized = False

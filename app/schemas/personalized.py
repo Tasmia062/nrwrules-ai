@@ -2,14 +2,17 @@ from enum import Enum
 
 class AITone(str, Enum):
     EMPATHETIC = "empathetic"
-    CALM_AND_REASSURING = "calm_and_reassuring"
+    CALM = "calm"   
+    REASSURING = "reassuring"
     MOTIVATIONAL = "motivational"
     NEUTRAL = "neutral"
     FRIENDLY_MAMA = "friendly_mama"
     PROFESSIONAL = "professional"
-    SPIRITUAL_AND_MINDFUL = "spiritual_and_mindful"
+    SPIRITUAL = "spiritual"
+    MINDFUL = "mindful"
 
 class SupportType(str, Enum):
+    BALANCED = "balanced"
     EMOTIONAL = "emotional"
     INFORMATIONAL = "informational"
     PRACTICAL = "practical"
