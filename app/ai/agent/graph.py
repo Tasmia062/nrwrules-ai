@@ -65,6 +65,14 @@ def get_mongo_client():
     return _mongo_client
 
 
+def build_config(user_id: str):
+    return {
+        "configurable": {
+            "thread_id": user_id,
+            "checkpoint_ns": "mamabot",
+        }
+    }
+
 def get_memory_manager():
     global _memory_manager
 
@@ -98,6 +106,11 @@ def get_memory_manager():
         traceback.print_exc()
         return None
 
+# ======================================================
+# MONGODB CHECKPOINTER
+# ======================================================
+def get_checkpointer():
+    global _checkpointer, _mongo_client
 
 
 # ======================================================
