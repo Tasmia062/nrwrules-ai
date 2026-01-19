@@ -32,7 +32,7 @@ def generate_with_azure(prompt: str) -> str:
                 }
             ],
             temperature=0.4,
-            max_tokens=120,
+            max_tokens=3000,
         )
 
         content = response.choices[0].message.content
