@@ -7,8 +7,7 @@ langmem #==0.0.6
 langgraph #==0.0.40
 langgraph-store-mongodb #==0.0.8
 langchain
-langchain_core
-langgraph-checkpoint-mongodb
+langgraph-checkpoint-mongodb==0.3.0
 pydantic>=2.0
 google-generativeai~=0.5.0
 openai>=0.27.0

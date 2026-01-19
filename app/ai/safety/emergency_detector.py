@@ -14,6 +14,7 @@ EMERGENCY_KEYWORDS = [
     "convulsions",
     "heavy bleeding",
     "severe bleeding",
+    "water broke",
 
     # German
     "baby atmet nicht",
@@ -29,6 +30,8 @@ EMERGENCY_KEYWORDS = [
     "krampf",
     "krämpfe",
     "starke blutung",
+    "stark blutet",
+    "wasser ist gebrochen",
 ]
 
 EMERGENCY_NUMBERS = {

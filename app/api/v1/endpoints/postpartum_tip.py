@@ -8,7 +8,7 @@ router = APIRouter(tags=["Postpartum Tips"])
 async def daily_postpartum_tip(
     user_id: str = Query(..., description="User ID"),
     day: int = Query(..., description="Postpartum day, e.g., 1, 2, 10, 30"),
-    delivery_type: str = Query(..., regex="^(vaginal|cesarean)$", description="Delivery type"),
+    delivery_type: str = Query(..., pattern="^(vaginal|cesarean)$", description="Delivery type"),
     language: str = Query("en", description="Language code, e.g., 'en' or 'de'"),
 ):
     """

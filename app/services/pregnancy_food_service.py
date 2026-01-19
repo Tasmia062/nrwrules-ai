@@ -81,7 +81,6 @@ OUTPUT FORMAT:
 
     # Generate from Azure LLM
     raw_response = generate_with_azure(prompt)
-    print("RAW LLM RESPONSE:", raw_response)
 
     # Validate AI response
     validated = validate_food_response(raw_response, route_type="food_list")
@@ -155,7 +154,6 @@ OUTPUT FORMAT:
 }}
 """
     raw_response = generate_with_azure(prompt)
-    print("RAW LLM RESPONSE:", raw_response)
     validated = validate_food_response(raw_response, route_type="weekly")
     if not validated:
         raise ValueError("AI response failed validation.")
@@ -194,7 +192,6 @@ OUTPUT FORMAT:
 }}
 """
     raw_response = generate_with_azure(prompt)
-    print("RAW LLM RESPONSE:", raw_response)
     validated = validate_food_response(raw_response, route_type="recipes")
     if not validated:
         raise ValueError("AI response failed validation.")
@@ -234,7 +231,6 @@ OUTPUT FORMAT:
 }}
 """
     raw_response = generate_with_azure(prompt)
-    print("RAW LLM RESPONSE:", raw_response)
     validated = validate_food_response(raw_response, route_type="meal_plan")
     if not validated:
         raise ValueError("AI response failed validation.")
