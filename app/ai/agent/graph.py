@@ -1,12 +1,12 @@
 import os
 from typing import TypedDict, Optional
 from langgraph.graph import StateGraph, END
-from langgraph.store.mongodb import MongoDBStore
-from langgraph.checkpoint.mongodb import MongoDBSaver
-from pymongo import MongoClient
-from langmem import create_memory_store_manager
-from langchain.chat_models import init_chat_model
-
+#from langgraph.store.mongodb import MongoDBStore
+#from langgraph.checkpoint.mongodb import MongoDBSaver
+#from pymongo import MongoClient
+#from langmem import create_memory_store_manager
+#from langchain.chat_models import init_chat_model
+from app.db.memory_repo import load_recent_memories, save_memory
 from app.ai.agent.insights_rules import (
     pregnancy_insights_by_week,
     postpartum_insights_by_day,
@@ -22,9 +22,9 @@ from app.core.config import settings
 # GLOBAL VARIABLES
 # =========================
 _app_graph = None
-_memory_manager = None
-_checkpointer = None
-_mongo_client = None
+#_memory_manager = None
+#_checkpointer = None
+#_mongo_client = None
 
 
 # =========================
@@ -45,115 +45,18 @@ class ChatState(TypedDict):
     memories: str
     response: str
     is_emergency: bool
-
-
-def build_config(user_id: str):
-    return {
-        "configurable": {
-            "thread_id": user_id,
-            "langgraph_user_id": user_id,
-            "checkpoint_ns": "mamabot",
-        }
-    }
-
-
-# ✅ Use SYNCHRONOUS MongoClient for checkpointer
-def get_mongo_client():
-    global _mongo_client
-    if _mongo_client is None:
-        _mongo_client = MongoClient(settings.MONGODB_URI)
-    return _mongo_client
-
-
-def build_config(user_id: str):
-    return {
-        "configurable": {
-            "thread_id": user_id,
-            "checkpoint_ns": "mamabot",
-        }
-    }
-
-def get_memory_manager():
-    global _memory_manager
-
-    if _memory_manager is not None:
-        return _memory_manager
-
-    # Azure env (needed for embeddings)
-    os.environ["AZURE_OPENAI_API_KEY"] = settings.AZURE_OPENAI_API_KEY
-    os.environ["AZURE_OPENAI_ENDPOINT"] = settings.AZURE_OPENAI_ENDPOINT
-    os.environ["OPENAI_API_VERSION"] = settings.AZURE_OPENAI_API_VERSION
-
-    try:
-        mongo_client = MongoClient(settings.MONGODB_URI)
-
-        store = MongoDBStore(
-            mongo_client,
-            db_name=settings.MONGODB_DB,
-            collection_name=settings.MONGODB_COLLECTION or "mamabot_memories",
-        )
-
-        _memory_manager = create_memory_store_manager(
-            store=store
-        )
-
-        print("[get_memory_manager] LangMem + MongoDB initialized")
-        return _memory_manager
-
-    except Exception as e:
-        print(f"[get_memory_manager] Failed: {e}")
-        import traceback
-        traceback.print_exc()
-        return None
-
-# ======================================================
-# MONGODB CHECKPOINTER
-# ======================================================
-def get_checkpointer():
-    global _checkpointer, _mongo_client
-
-
-# ======================================================
-# MONGODB CHECKPOINTER
-# ======================================================
-def get_checkpointer():
-    global _checkpointer
-
-    if _checkpointer is None:
-        try:
-            mongo_client = get_mongo_client()
-            _checkpointer = MongoDBSaver(
-                mongo_client,
-                db_name=settings.MONGODB_DB,
-            )
-            print("[get_checkpointer] MongoDB checkpointer initialized")
-        except Exception as e:
-            print(f"[get_checkpointer] Failed: {e}")
-            import traceback
-            traceback.print_exc()
-            _checkpointer = None
-
-    return _checkpointer
+    db: object # AsyncSession injected from FastAPI
 
 
 # =========================
 # NODE: LOAD MEMORY
 # =========================
 async def load_memory(state: ChatState):
-    mem_manager = get_memory_manager()
-    if not mem_manager:
-        state["memories"] = ""
-        return state
-    
-    try:
-        memories = await mem_manager.asearch(
-            query=state["message"],
-            config=build_config(state["user_id"]),
-        )
-        state["memories"] = memories or ""
-    except Exception as e:
-        print(f"[load_memory] failed: {e}")
-        state["memories"] = ""
+    state["memories"] = await load_recent_memories(
+        db=state["db"],
+        user_id=state["user_id"],
+    )
+    print("LOADED MEMORIES:", state["memories"])
     return state
 
 
@@ -177,7 +80,7 @@ async def llm_node(state: ChatState):
     message = state["message"]
     mode = state["mode"]
     language = state.get("language") or "de"
-    memories = state.get("memories") or ""
+    memories = state.get("memories", "") 
     pregnancy_week = state.get("pregnancy_week")
     postpartum_day = state.get("postpartum_day")
     delivery_type = state.get("delivery_type") or "vaginal"
@@ -185,7 +88,8 @@ async def llm_node(state: ChatState):
     support = state.get("support_type") or "emotional"
     diet = state.get("dietary_preference") or "no_restriction"
 
-    
+
+
     classify_risk(message)
 
     if mode == "pregnancy":
@@ -225,7 +129,7 @@ Rules:
 - No medication
 """
 
-    elif mode == "postpartum":
+    elif state[mode] == "postpartum":
         postpartum_day = postpartum_day or 1
         rules = postpartum_insights_by_day(postpartum_day, delivery_type)
         phase = rules["phase"]
@@ -243,7 +147,7 @@ Dietary constraints (STRICT):
 - Avoid raw, undercooked, or unpasteurized foods
 - No calories, grams, supplements, or medical claims
 
-Relevant memory:
+Known user memory:
 {memories}
 
 Postpartum context (STRICT):
@@ -267,6 +171,7 @@ Rules:
         raise ValueError(f"Invalid mode: {mode}")
 
     raw = generate_with_azure(prompt)
+    print("LLM RAW RESPONSE:", raw)
     validated = validate_response(raw, phase=phase)
 
     state["response"] = validated
@@ -277,42 +182,19 @@ Rules:
 # NODE: SAVE MEMORY
 # =========================
 async def persist_memory(state: ChatState):
-    if state.get("is_emergency"):
-        return state
-    
-    mem_manager = get_memory_manager()
-    if not mem_manager:
-        return state
-    
-    try:
-        await mem_manager.ainvoke(
-            {
-                "messages": [
-                    {"role": "user", "content": state["message"]},
-                    {"role": "assistant", "content": state["response"]},
-                ]
-            },
-            config=build_config(state["user_id"]),
+    if not state.get("is_emergency"):
+        await save_memory(
+            db=state["db"],
+            user_id=state["user_id"],
+            content=f"User: {state['message']}\nBot: {state['response']}",
         )
-        print("[persist_memory] Memory saved")
-    except Exception as e:
-        print(f"[persist_memory] failed: {e}")
     return state
 
 
 # =========================
 # GRAPH INIT
 # =========================
-def initialize_graph():
-    global _app_graph
-
-    if _app_graph is not None:
-        return
-
-    checkpointer = get_checkpointer()
-    if not checkpointer:
-        print("[WARNING] No checkpointer, graph may not persist state")
-
+def build_graph():
     graph = StateGraph(ChatState)
     graph.add_node("load_memory", load_memory)
     graph.add_node("llm", llm_node)
@@ -323,7 +205,13 @@ def initialize_graph():
     graph.add_edge("llm", "save_memory")
     graph.add_edge("save_memory", END)
 
-    _app_graph = graph.compile(checkpointer=checkpointer)
+    return graph.compile()
+
+
+def initialize_graph():
+    global _app_graph
+    if _app_graph is None:
+        _app_graph = build_graph()
 
 
 def get_app_graph():

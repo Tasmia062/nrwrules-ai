@@ -22,10 +22,11 @@ class Settings(BaseSettings):
 
     AZURE_CHAT_DEPLOYMENT: str
     AZURE_EMBEDDING_DEPLOYMENT: str
-    MONGODB_URI: str
-    MONGODB_DB: str
-    MONGODB_COLLECTION: str
-
+    #MONGODB_URI: str
+    #MONGODB_DB: str
+    #MONGODB_COLLECTION: str
+    DATABASE_URL: str
+    LANGGRAPH_CHECKPOINT_NS: str = "langgraph_checkpoints"
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
