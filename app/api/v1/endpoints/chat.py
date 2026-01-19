@@ -1,8 +1,11 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from typing import Literal, Optional
+from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import Depends
 from app.ai.agent.graph import get_app_graph, initialize_graph
 from app.constants.dietary_preferences import DietaryPreference
+from app.db.database import get_db
 from app.schemas.personalized import (
     AITone,
     SupportType
@@ -52,7 +55,7 @@ class ChatRequest(BaseModel):
 
 
 @router.post("/chat")
-async def chat(payload: ChatRequest):
+async def chat(payload: ChatRequest, db: AsyncSession = Depends(get_db)):
     global _graph_initialized
     
     try:
@@ -66,8 +69,7 @@ async def chat(payload: ChatRequest):
         
         config = {"configurable": {"thread_id": payload.user_id}}
         
-        # 🔹 Invoke the graph asynchronously
-        result = await graph.ainvoke({
+        state_input = {
             "user_id": payload.user_id,
             "message": payload.message,
             "mode": payload.mode,
@@ -76,10 +78,10 @@ async def chat(payload: ChatRequest):
             "delivery_type": payload.delivery_type,
             "language": payload.language,
             "country": payload.country,
-            "is_emergency": False, # ✅ default
-        },
-        config=config
-        )
+            "is_emergency": False,
+            "db": db,  # <-- add this
+        }
+        result = await graph.ainvoke(state_input, config=config)
 
         return {
             "provider": "azure_openai",
