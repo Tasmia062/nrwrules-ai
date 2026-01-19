@@ -1,8 +1,7 @@
 from fastapi import APIRouter, HTTPException, Query
 from app.services.daily_insight_service import get_daily_insight
 
-router = APIRouter()
-
+router = APIRouter(tags=["Daily Insight (pregnancy & postpartum)"])
 
 @router.get("/daily-insight")
 def daily_insight(
