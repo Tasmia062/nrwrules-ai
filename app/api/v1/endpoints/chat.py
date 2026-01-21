@@ -138,7 +138,8 @@ async def chat(
             graph.ainvoke(state_input, config={"configurable": {"thread_id": user_id}}),
             timeout=60.0
         )
-
+        if os.path.exists(file_path):
+            os.remove(file_path)
         return {
             "response": result.get("response"),
             "is_emergency": result.get("is_emergency", False)
