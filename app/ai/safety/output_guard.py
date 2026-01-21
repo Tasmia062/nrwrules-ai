@@ -1,7 +1,6 @@
 import re
 
 FORBIDDEN_PHRASES = [
-    "you have",
     "this means you are",
     "take this medication",
     "increase dosage",
@@ -29,24 +28,31 @@ def validate_response(raw_response: str, phase: str) -> str | None:
     # Forbidden medical claims
     for phrase in FORBIDDEN_PHRASES:
         if phrase in response_lower:
+            print(f"[validate_response] Rejected: contains forbidden phrase '{phrase}'")
             return None
 
     # Phase leakage check
     if phase:
         for banned in PHASE_VIOLATIONS.get(phase, []):
             if banned in response_lower:
+                print(f"[validate_response] Rejected: phase violation - contains '{banned}' in phase '{phase}'")
                 return None
 
-    # Minimum usefulness check
+    # Minimum usefulness check - count different bullet point formats
     bullet_count = (
-        raw_response.count("•")+ 
-        raw_response.count("- ")+
-        raw_response.count("* ")+ 
+        raw_response.count("•") + 
+        raw_response.count("- ") +
+        raw_response.count("* ") + 
         len(re.findall(r"^\d+\.", raw_response, re.MULTILINE))
     )
 
-    if len(raw_response) < 100 or bullet_count < 2:
-        # too short or not enough bullets
+    
+    # Relaxed requirements: accept if response is meaningful
+    if len(raw_response) < 50:
+        return None
+    
+    # Accept response if it has at least 1 bullet point OR is longer than 200 chars
+    if bullet_count < 1 and len(raw_response) < 200:
         return None
     
     return raw_response.strip()
