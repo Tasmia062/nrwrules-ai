@@ -1,11 +1,7 @@
 import os
-from typing import TypedDict, Optional
+import base64
+from typing import Dict, TypedDict, Optional, List
 from langgraph.graph import StateGraph, END
-#from langgraph.store.mongodb import MongoDBStore
-#from langgraph.checkpoint.mongodb import MongoDBSaver
-#from pymongo import MongoClient
-#from langmem import create_memory_store_manager
-#from langchain.chat_models import init_chat_model
 from app.db.memory_repo import load_recent_memories, save_memory
 from app.ai.agent.insights_rules import (
     pregnancy_insights_by_week,
@@ -15,48 +11,98 @@ from app.services.azure_client import generate_with_azure
 from app.ai.safety.risk_classifier import classify_risk
 from app.ai.safety.emergency_detector import detect_emergency
 from app.ai.safety.output_guard import validate_response
-from app.core.config import settings
 
-
-# =========================
-# GLOBAL VARIABLES
-# =========================
 _app_graph = None
-#_memory_manager = None
-#_checkpointer = None
-#_mongo_client = None
 
-
-# =========================
-# STATE
-# =========================
 class ChatState(TypedDict):
     user_id: str
-    message: str
+    message: Optional[str]
+    image_path: Optional[str]
+    file_text: Optional[str]
     mode: str
-    pregnancy_week: int | None
-    postpartum_day: int | None
-    delivery_type: str | None
-    language: str | None
-    country: str | None
-    tone_of_ai: str | None
-    support_type: str | None
-    dietary_preference: str | None
+    pregnancy_week: Optional[int]
+    postpartum_day: Optional[int]
+    delivery_type: Optional[str]
+    language: Optional[str]
+    country: Optional[str]
+    tone_of_ai: Optional[str]
+    support_type: Optional[str]
+    dietary_preference: Optional[str]
     memories: str
+    user_content_list: List[Dict]
     response: str
     is_emergency: bool
-    db: object # AsyncSession injected from FastAPI
+    db: object
+
+# =========================
+# NODE: PREPARE MULTIMODAL INPUT
+# =========================
+async def prepare_input(state: ChatState):
+    user_content = []
+
+    if state.get("message") and state["message"].strip():
+        user_content.append({
+            "type": "text",
+            "text": state["message"].strip()
+        })
+
+    if state.get("file_text"):
+        user_content.append({
+            "type": "text",
+            "text": f"[User shared document]\n{state['file_text']}"
+        })
+
+    if state.get("image_path"):
+        image_path = state["image_path"]
+        try:
+            if image_path.startswith(("http://", "https://")):
+                user_content.append({
+                    "type": "image_url",
+                    "image_url": {"url": image_path}
+                })
+
+            elif os.path.exists(image_path):
+                ext = os.path.splitext(image_path)[1].lower()
+                media_type = {
+                    ".jpg": "image/jpeg",
+                    ".jpeg": "image/jpeg",
+                    ".png": "image/png",
+                    ".gif": "image/gif",
+                    ".webp": "image/webp",
+                }.get(ext, "image/jpeg")
+
+                with open(image_path, "rb") as f:
+                    image_bytes = f.read()
+                    b64_data = base64.standard_b64encode(image_bytes).decode("utf-8")
+                
+                if not b64_data or len(b64_data) < 100:
+                    raise ValueError(f"Base64 encoding failed: {len(b64_data)} bytes")
+                
+                user_content.append({
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{media_type};base64,{b64_data}"}
+                })
+            else:
+                print(f"Image path does not exist: {image_path}")
+        except Exception as e:
+            print(f"Error processing image: {e}")
+
+    # Ensure at least one text message
+    if not any(c.get("type") == "text" and c.get("text", "").strip() for c in user_content):
+        user_content.insert(0, {
+            "type": "text",
+            "text": "User shared content without a text message."
+        })
+
+    state["user_content_list"] = user_content
+    return state
 
 
 # =========================
 # NODE: LOAD MEMORY
 # =========================
 async def load_memory(state: ChatState):
-    state["memories"] = await load_recent_memories(
-        db=state["db"],
-        user_id=state["user_id"],
-    )
-    print("LOADED MEMORIES:", state["memories"])
+    state["memories"] = await load_recent_memories(db=state["db"], user_id=state["user_id"])
     return state
 
 
@@ -64,6 +110,8 @@ async def load_memory(state: ChatState):
 # NODE: LLM
 # =========================
 async def llm_node(state: ChatState):
+    message = state.get("message") or ""
+    
     emergency = detect_emergency(
         state["message"],
         state.get("country"),
@@ -77,10 +125,11 @@ async def llm_node(state: ChatState):
     if "is_emergency" not in state:
         state["is_emergency"] = False
     
-    message = state["message"]
+    classify_risk(message)
+
     mode = state["mode"]
     language = state.get("language") or "de"
-    memories = state.get("memories", "") 
+    memories = state.get("memories", "")
     pregnancy_week = state.get("pregnancy_week")
     postpartum_day = state.get("postpartum_day")
     delivery_type = state.get("delivery_type") or "vaginal"
@@ -88,17 +137,12 @@ async def llm_node(state: ChatState):
     support = state.get("support_type") or "emotional"
     diet = state.get("dietary_preference") or "no_restriction"
 
-
-
-    classify_risk(message)
-
     if mode == "pregnancy":
         pregnancy_week = pregnancy_week or 12
         rules = pregnancy_insights_by_week(pregnancy_week)
         phase = rules["phase"]
 
-        prompt = f"""
-You are Mamabot, a safe pregnancy support assistant.
+        prompt = f"""You are Mamabot, a pregnancy-safe multimodal support assistant.
 
 Conversation style:
 - Tone: {tone}
@@ -110,17 +154,19 @@ Dietary constraints (STRICT):
 - Avoid raw, undercooked, or unpasteurized foods
 - No calories, grams, supplements, or medical claims
 
-Relevant memory:
+Past context:
 {memories}
 
 Pregnancy context (STRICT):
 - Week: {pregnancy_week}
 - Trimester: {phase}
-- Allowed focus: {", ".join(rules["focus"])} 
+- Allowed focus: {", ".join(rules["focus"])}
 - Forbidden topics: {", ".join(rules["avoid"])}
 
 User message:
 "{message}"
+
+If an image was provided, analyze it carefully and include observations about it in your response.
 
 Rules:
 - Empathetic
@@ -129,13 +175,12 @@ Rules:
 - No medication
 """
 
-    elif state[mode] == "postpartum":
+    elif mode == "postpartum":
         postpartum_day = postpartum_day or 1
         rules = postpartum_insights_by_day(postpartum_day, delivery_type)
         phase = rules["phase"]
 
-        prompt = f"""
-You are Mamabot, a safe postpartum support assistant.
+        prompt = f"""You are Mamabot, a postpartum-safe multimodal support assistant.
 
 Conversation style:
 - Tone: {tone}
@@ -147,18 +192,20 @@ Dietary constraints (STRICT):
 - Avoid raw, undercooked, or unpasteurized foods
 - No calories, grams, supplements, or medical claims
 
-Known user memory:
+Past context:
 {memories}
 
 Postpartum context (STRICT):
 - Day: {postpartum_day}
 - Phase: {phase}
 - Delivery type: {delivery_type}
-- Allowed focus: {", ".join(rules["focus"])} 
+- Allowed focus: {", ".join(rules["focus"])}
 - Forbidden topics: {", ".join(rules["avoid"])}
 
 User message:
 "{message}"
+
+If an image was provided, analyze it carefully and include observations about it in your response.
 
 Rules:
 - Empathetic
@@ -169,9 +216,9 @@ Rules:
 """
     else:
         raise ValueError(f"Invalid mode: {mode}")
-
-    raw = generate_with_azure(prompt)
-    print("LLM RAW RESPONSE:", raw)
+    
+    
+    raw = generate_with_azure(prompt, state.get("user_content_list"))
     validated = validate_response(raw, phase=phase)
 
     state["response"] = validated
@@ -183,11 +230,9 @@ Rules:
 # =========================
 async def persist_memory(state: ChatState):
     if not state.get("is_emergency"):
-        await save_memory(
-            db=state["db"],
-            user_id=state["user_id"],
-            content=f"User: {state['message']}\nBot: {state['response']}",
-        )
+        # Save only the message and response content combined
+        memory_content = f"User: {state['message']}\nAssistant: {state['response']}"
+        await save_memory(db=state["db"], user_id=state["user_id"], content=memory_content)
     return state
 
 
@@ -196,11 +241,13 @@ async def persist_memory(state: ChatState):
 # =========================
 def build_graph():
     graph = StateGraph(ChatState)
+    graph.add_node("prepare_input", prepare_input)
     graph.add_node("load_memory", load_memory)
     graph.add_node("llm", llm_node)
     graph.add_node("save_memory", persist_memory)
 
-    graph.set_entry_point("load_memory")
+    graph.set_entry_point("prepare_input")
+    graph.add_edge("prepare_input", "load_memory")
     graph.add_edge("load_memory", "llm")
     graph.add_edge("llm", "save_memory")
     graph.add_edge("save_memory", END)
@@ -216,5 +263,5 @@ def initialize_graph():
 
 def get_app_graph():
     if _app_graph is None:
-        raise RuntimeError("Graph not initialized")
+        initialize_graph()
     return _app_graph
