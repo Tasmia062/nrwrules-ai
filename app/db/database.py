@@ -1,5 +1,7 @@
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy import text
+from pathlib import Path
 from app.core.config import settings
 
 DATABASE_URL = settings.DATABASE_URL  # e.g. postgresql+asyncpg://user:pass@localhost/db
@@ -19,3 +21,17 @@ AsyncSessionLocal = sessionmaker(
 async def get_db():
     async with AsyncSessionLocal() as session:
         yield session
+
+async def init_db():
+    """Initializes the database with tables from memory.sql"""
+    sql_path = Path(__file__).parent.parent / "models" / "memory.sql"
+    if sql_path.exists():
+        with open(sql_path, "r") as f:
+            sql_script = f.read()
+            # Split by ; to handle multiple statements if driver doesn't support executing script at once
+            statements = [s.strip() for s in sql_script.split(";") if s.strip()]
+            
+            async with engine.begin() as conn:
+                for statement in statements:
+                    await conn.execute(text(statement))
+

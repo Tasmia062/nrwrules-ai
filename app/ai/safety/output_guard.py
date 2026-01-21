@@ -1,4 +1,7 @@
 import re
+from app.core.logger import get_logger
+
+logger = get_logger(__name__)
 
 FORBIDDEN_PHRASES = [
     "this means you are",
@@ -28,15 +31,16 @@ def validate_response(raw_response: str, phase: str) -> str | None:
     # Forbidden medical claims
     for phrase in FORBIDDEN_PHRASES:
         if phrase in response_lower:
-            print(f"[validate_response] Rejected: contains forbidden phrase '{phrase}'")
+            logger.warning(f"[validate_response] Rejected: contains forbidden phrase '{phrase}'")
             return None
 
     # Phase leakage check
     if phase:
         for banned in PHASE_VIOLATIONS.get(phase, []):
             if banned in response_lower:
-                print(f"[validate_response] Rejected: phase violation - contains '{banned}' in phase '{phase}'")
+                logger.warning(f"[validate_response] Rejected: phase violation - contains '{banned}' in phase '{phase}'")
                 return None
+
 
     # Minimum usefulness check - count different bullet point formats
     bullet_count = (

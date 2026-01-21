@@ -2,6 +2,9 @@ import os
 import base64
 from typing import Dict, TypedDict, Optional, List
 from langgraph.graph import StateGraph, END
+from app.core.logger import get_logger
+
+logger = get_logger(__name__)
 from app.db.memory_repo import load_recent_memories, save_memory
 from app.ai.agent.insights_rules import (
     pregnancy_insights_by_week,
@@ -83,9 +86,9 @@ async def prepare_input(state: ChatState):
                     "image_url": {"url": f"data:{media_type};base64,{b64_data}"}
                 })
             else:
-                print(f"Image path does not exist: {image_path}")
+                logger.warning(f"Image path does not exist: {image_path}")
         except Exception as e:
-            print(f"Error processing image: {e}")
+            logger.error(f"Error processing image: {e}", exc_info=True)
 
     # Ensure at least one text message
     if not any(c.get("type") == "text" and c.get("text", "").strip() for c in user_content):

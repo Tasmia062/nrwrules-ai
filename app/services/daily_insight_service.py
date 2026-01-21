@@ -37,7 +37,10 @@ def generate_daily_insight_pregnancy(week: int,language: str = "de",) -> str:
         rules=rules,
         language=language,
     )
-    raw = generate_with_azure(prompt)
+    raw = generate_with_azure(
+        prompt,
+        user_content_list=[{"type": "text", "text": "Generate daily insight"}]
+        )
     return raw.strip().split("\n")[0]
 
 
@@ -51,7 +54,10 @@ language: str = "de",
         rules=rules,
         language=language,
     )
-    raw = generate_with_azure(prompt)
+    raw = generate_with_azure(
+        prompt,
+        user_content_list=[{"type": "text", "text": "Generate daily insight"}]
+        )
     return raw.strip().split("\n")[0]
 
      

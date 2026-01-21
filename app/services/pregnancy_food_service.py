@@ -80,7 +80,10 @@ OUTPUT FORMAT:
 """
 
     # Generate from Azure LLM
-    raw_response = generate_with_azure(prompt)
+    raw_response = generate_with_azure(
+        prompt,
+        user_content_list=[{"type": "text", "text": "Generate food list"}]
+    )
 
     # Validate AI response
     validated = validate_food_response(raw_response, route_type="food_list")
@@ -153,7 +156,10 @@ OUTPUT FORMAT:
   ]
 }}
 """
-    raw_response = generate_with_azure(prompt)
+    raw_response = generate_with_azure(
+        prompt,
+        user_content_list=[{"type": "text", "text": "Generate weekly food plan"}]
+    )
     validated = validate_food_response(raw_response, route_type="weekly")
     if not validated:
         raise ValueError("AI response failed validation.")
@@ -191,7 +197,10 @@ OUTPUT FORMAT:
   ]
 }}
 """
-    raw_response = generate_with_azure(prompt)
+    raw_response = generate_with_azure(
+        prompt,
+        user_content_list=[{"type": "text", "text": "Generate food recipes"}]
+    )
     validated = validate_food_response(raw_response, route_type="recipes")
     if not validated:
         raise ValueError("AI response failed validation.")
@@ -230,7 +239,10 @@ OUTPUT FORMAT:
   }}
 }}
 """
-    raw_response = generate_with_azure(prompt)
+    raw_response = generate_with_azure(
+        prompt,
+        user_content_list=[{"type": "text", "text": "Generate meal plan"}]
+    )
     validated = validate_food_response(raw_response, route_type="meal_plan")
     if not validated:
         raise ValueError("AI response failed validation.")

@@ -1,3 +1,5 @@
+
+
 CREATE TABLE IF NOT EXISTS chat_memory (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id TEXT NOT NULL,

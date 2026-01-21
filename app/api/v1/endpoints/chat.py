@@ -5,12 +5,14 @@ from app.ai.agent.graph import get_app_graph, initialize_graph
 from app.constants.dietary_preferences import DietaryPreference
 from app.db.database import get_db
 from app.schemas.personalized import AITone, SupportType
+from app.core.logger import get_logger
 import os, shutil
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 import asyncio
 import traceback
 
+logger = get_logger(__name__)
 router = APIRouter(tags=["MamaBot"])
 
 _graph_initialized = False
@@ -24,33 +26,31 @@ executor = ThreadPoolExecutor(max_workers=2)
 def extract_pdf_text(file_path: str) -> str:
     """Extract text from PDF (blocking operation)"""
     try:
-        print(f"[extract_pdf_text] Starting PDF extraction: {file_path}")
+        logger.info(f"[extract_pdf_text] Starting PDF extraction: {file_path}")
         from PyPDF2 import PdfReader
         reader = PdfReader(file_path)
-        print(f"[extract_pdf_text] PDF has {len(reader.pages)} pages")
+        logger.debug(f"[extract_pdf_text] PDF has {len(reader.pages)} pages")
         text = "\n".join(page.extract_text() or "" for page in reader.pages)
         result = text if text.strip() else ""
-        print(f"[extract_pdf_text] Extracted {len(result)} characters")
+        logger.info(f"[extract_pdf_text] Extracted {len(result)} characters")
         return result
     except Exception as e:
-        print(f"[extract_pdf_text] ERROR: {type(e).__name__}: {e}")
-        traceback.print_exc()
+        logger.error(f"[extract_pdf_text] ERROR: {type(e).__name__}: {e}", exc_info=True)
         return ""
 
 
 def extract_docx_text(file_path: str) -> str:
     """Extract text from DOCX (blocking operation)"""
     try:
-        print(f"[extract_docx_text] Starting DOCX extraction: {file_path}")
+        logger.info(f"[extract_docx_text] Starting DOCX extraction: {file_path}")
         from docx import Document
         doc = Document(file_path)
         text = "\n".join(p.text for p in doc.paragraphs)
         result = text if text.strip() else ""
-        print(f"[extract_docx_text] Extracted {len(result)} characters")
+        logger.info(f"[extract_docx_text] Extracted {len(result)} characters")
         return result
     except Exception as e:
-        print(f"[extract_docx_text] ERROR: {type(e).__name__}: {e}")
-        traceback.print_exc()
+        logger.error(f"[extract_docx_text] ERROR: {type(e).__name__}: {e}", exc_info=True)
         return ""
 
 
@@ -89,6 +89,7 @@ async def chat(
                     shutil.copyfileobj(upload.file, f)
                 return file_path
             except Exception as e:
+                logger.error(f"Error saving file: {e}", exc_info=True)
                 return None
 
         image_path = save_file(image)
@@ -110,11 +111,12 @@ async def chat(
                         loop.run_in_executor(executor, extract_docx_text, file_path),
                         timeout=30.0
                     )
-                print(f"File extracted: {len(file_text) if file_text else 0} chars")
+                logger.info(f"File extracted: {len(file_text) if file_text else 0} chars")
             except asyncio.TimeoutError:
+                logger.warning("File extraction timed out")
                 file_text = None
             except Exception as e:
-                traceback.print_exc()
+                logger.error(f"Error extracting file text: {e}", exc_info=True)
                 file_text = None
 
         state_input = {
@@ -138,7 +140,7 @@ async def chat(
             graph.ainvoke(state_input, config={"configurable": {"thread_id": user_id}}),
             timeout=60.0
         )
-        if os.path.exists(file_path):
+        if file_path is not None and os.path.exists(file_path):
             os.remove(file_path)
         return {
             "response": result.get("response"),
@@ -146,12 +148,11 @@ async def chat(
         }
 
     except asyncio.TimeoutError:
-        print("ERROR: Graph invocation timed out")
+        logger.error("ERROR: Graph invocation timed out")
         raise HTTPException(status_code=504, detail="Request timeout - processing took too long")
     except ValueError as e:
-        print(f"Validation error: {e}")
+        logger.warning(f"Validation error: {e}")
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        print(f"ERROR: {type(e).__name__}: {e}")
-        traceback.print_exc()
+        logger.error(f"ERROR: {type(e).__name__}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")

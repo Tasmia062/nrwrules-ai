@@ -40,4 +40,7 @@ Rules:
 - Calm, supportive tone
 """
 
-    return generate_with_azure(prompt)
+    return generate_with_azure(
+        prompt,
+        user_content_list=[{"type": "text", "text": "Generate product recommendation"}]
+    )

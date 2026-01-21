@@ -11,7 +11,10 @@ from app.ai.safety.risk_classifier import classify_risk
 from app.ai.safety.emergency import emergency_response
 from app.ai.safety.output_guard import validate_response
 from app.core.config import settings
+from app.core.logger import get_logger
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
+
+logger = get_logger(__name__)
 
 
 class ChatState(TypedDict):
@@ -76,7 +79,7 @@ async def load_memory(state: ChatState):
     )
    
     state["memories"] = memories
-    print(f"[MEMORY] Loaded memories for user {state['user_id']}:\n{memories}")
+    logger.debug(f"[MEMORY] Loaded memories for user {state['user_id']}:\n{memories}")
     return state
 
 
@@ -104,7 +107,7 @@ async def llm_node(state: ChatState):
     if not pregnancy_week:
         # fallback if week is unknown
         pregnancy_week = 12  # assume mid-first trimester
-        print("[WARN] Pregnancy week unknown, defaulting to 12")
+        logger.warning("Pregnancy week unknown, defaulting to 12")
 
 
     # --- Pregnancy Rules ---
@@ -161,15 +164,14 @@ Safety rules:
 
 
     raw_response = generate_with_gemini(prompt)
-    print("[DEBUG] raw_response:", raw_response)
+    logger.debug(f"raw_response: {raw_response}")
     # --- Output validation ---
-    state["response"] = validate_response(raw_response, trimester=trimester)
-
+    state["response"] = validate_response(raw_response, phase=trimester) # Note: validate_response takes phase arg, assuming it matches 'trimester' variable usage in previous code? - Wait, previous code used `trimester=trimester`.
 
     if not state["response"]:
-        print("[WARN] Response invalid according to output guard.")
+        logger.warning("Response invalid according to output guard.")
         state["response"] = "I'm here to support you, but I cannot provide specific advice beyond general guidance. Please consult your healthcare provider for detailed information."
-    #print(f"[DEBUG] Used pregnancy week: {pregnancy_week}")
+    
     return state
 
 

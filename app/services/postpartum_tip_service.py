@@ -24,7 +24,10 @@ Provide:
 Respond in {language}.
 """
 
-    raw_response = generate_with_azure(prompt)
+    raw_response = generate_with_azure(
+        prompt,
+        user_content_list=[{"type": "text", "text": "Generate postpartum tip"}]
+    )
 
     # Split raw response into tip and description
     lines = [line.strip() for line in raw_response.split("\n") if line.strip()]
