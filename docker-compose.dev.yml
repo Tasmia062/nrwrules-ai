@@ -1,0 +1,43 @@
+services:
+  nrwrules-aii:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: nrwrules-ai
+    ports:
+      - ${PORT}:8000  
+    volumes:
+      # Mount your code for auto-reload
+      - .:/app
+    networks:
+      - nrwrules-network
+    env_file:
+      - .env
+    environment:
+      # Database connection override for Docker network (using psycopg for v3)
+      - DATABASE_URL=postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@nrwrules-db:5432/${POSTGRES_DB}
+    depends_on:
+      - nrwrules-db
+    restart: unless-stopped
+
+  # Database Service
+  nrwrules-db:
+    image: postgres:15-alpine
+    container_name: nrwrules-db
+    networks:
+      - nrwrules-network
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      # Persist database data
+      - postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+networks:
+  nrwrules-network:
+    driver: bridge
+
+volumes:
+  postgres-data:

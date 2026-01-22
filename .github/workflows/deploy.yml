@@ -1,0 +1,87 @@
+name: CI/CD Pipeline
+
+on:
+    push:
+        branches: ["main"]
+    workflow_dispatch:
+
+env:
+    IMAGE_NAME: nrwrules-ai
+    PROJECT_DIR: /root/nrwrules-ai
+
+jobs:
+    build-and-push:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout code
+              uses: actions/checkout@v4
+
+            - name: Login to Docker Hub
+              uses: docker/login-action@v3
+              with:
+                  username: ${{ secrets.DOCKERHUB_USERNAME }}
+                  password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+            - name: Set up Docker Buildx
+              uses: docker/setup-buildx-action@v3
+
+            - name: Build and push Docker image
+              uses: docker/build-push-action@v5
+              with:
+                  context: .
+                  file: Dockerfile
+                  push: true
+                  tags: |
+                      ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+                      ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+    deploy:
+        needs: build-and-push
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout code
+              uses: actions/checkout@v4
+
+            - name: Copy docker-compose.yml to VPS
+              uses: appleboy/scp-action@v0.1.7
+              with:
+                  host: ${{ secrets.VPS_HOST }}
+                  username: ${{ secrets.VPS_USERNAME }}
+                  key: ${{ secrets.VPS_SSH_KEY }}
+                  port: 9904
+                  source: "docker-compose.yml"
+                  target: ${{ env.PROJECT_DIR }}
+
+            - name: Deploy to VPS
+              uses: appleboy/ssh-action@v1.0.3
+              with:
+                  host: ${{ secrets.VPS_HOST }}
+                  username: ${{ secrets.VPS_USERNAME }}
+                  key: ${{ secrets.VPS_SSH_KEY }}
+                  port: 9904
+                  script: |
+                      cd ${{ env.PROJECT_DIR }}
+
+                      # Export env vars needed for docker-compose variable substitution
+                      # Make sure DOCKERHUB_USERNAME is set so docker-compose can pull the right image
+                      export DOCKERHUB_USERNAME=${{ secrets.DOCKERHUB_USERNAME }}
+
+                      echo "Pulling latest image..."
+                      docker compose pull
+
+                      echo "Restarting containers..."
+                      docker compose up -d --remove-orphans
+
+                      echo "Waiting for service to start..."
+                      sleep 15
+
+                      echo "Checking container status..."
+                      # Check if container is running (using container_name from docker-compose.yml)
+                      if [ $(docker inspect -f '{{.State.Running}}' nrwrules-ai) = "true" ]; then
+                        echo "✅ Container nrwrules-ai is running."
+                        docker ps
+                      else
+                        echo "❌ Container nrwrules-ai is NOT running."
+                        docker logs nrwrules-ai --tail 50
+                        exit 1
+                      fi

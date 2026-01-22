@@ -1,0 +1,56 @@
+services:
+  nrwrules-aii:
+    image: ${DOCKERHUB_USERNAME}/nrwrules-ai:latest
+    container_name: nrwrules-ai
+    ports:
+      - ${PORT}:8000   
+    networks:
+      - nrwrules-network
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@nrwrules-db:5432/${POSTGRES_DB}
+      - ENVIRONMENT=production
+    env_file:
+      - .env
+    depends_on:
+      nrwrules-db:
+        condition: service_healthy
+    restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  nrwrules-db:
+    image: postgres:15-alpine
+    container_name: nrwrules-db
+    networks:
+      - nrwrules-network
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_INITDB_ARGS=--encoding=UTF-8
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./backups:/backups  
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  nrwrules-network:
+    driver: bridge
+
+volumes:
+  postgres-data:
+    driver: local

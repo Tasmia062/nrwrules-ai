@@ -27,9 +27,16 @@ class Settings(BaseSettings):
     #MONGODB_COLLECTION: str
     DATABASE_URL: str
     LANGGRAPH_CHECKPOINT_NS: str = "langgraph_checkpoints"
+
+
+    POSTGRES_USER: str 
+    POSTGRES_PASSWORD: str
+    POSTGRES_DB: str
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"
+        extra = "ignore"
 
 
 settings = Settings()
