@@ -7,7 +7,7 @@ services:
     networks:
       - nrwrules-network
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@nrwrules-db:5432/${POSTGRES_DB}
+      - DATABASE_URL=postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@nrwrules-db:5432/${POSTGRES_DB}
       - ENVIRONMENT=production
     env_file:
       - .env
