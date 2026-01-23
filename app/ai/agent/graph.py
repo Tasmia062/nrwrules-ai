@@ -3,8 +3,6 @@ import base64
 from typing import Dict, TypedDict, Optional, List
 from langgraph.graph import StateGraph, END
 from app.core.logger import get_logger
-
-logger = get_logger(__name__)
 from app.db.memory_repo import load_recent_memories, save_memory
 from app.ai.agent.insights_rules import (
     pregnancy_insights_by_week,
@@ -15,10 +13,12 @@ from app.ai.safety.risk_classifier import classify_risk
 from app.ai.safety.emergency_detector import detect_emergency
 from app.ai.safety.output_guard import validate_response
 
+logger = get_logger(__name__)
 _app_graph = None
 
 class ChatState(TypedDict):
     user_id: str
+    chat_id: str
     message: Optional[str]
     image_path: Optional[str]
     file_text: Optional[str]
@@ -30,7 +30,7 @@ class ChatState(TypedDict):
     country: Optional[str]
     tone_of_ai: Optional[str]
     support_type: Optional[str]
-    dietary_preference: Optional[str]
+    dietary_preferences: Optional[str]
     memories: str
     user_content_list: List[Dict]
     response: str
@@ -86,7 +86,7 @@ async def prepare_input(state: ChatState):
                     "image_url": {"url": f"data:{media_type};base64,{b64_data}"}
                 })
             else:
-                logger.warning(f"Image path does not exist: {image_path}")
+                logger.exception(f"Image path does not exist: {image_path}")
         except Exception as e:
             logger.error(f"Error processing image: {e}", exc_info=True)
 
@@ -105,7 +105,8 @@ async def prepare_input(state: ChatState):
 # NODE: LOAD MEMORY
 # =========================
 async def load_memory(state: ChatState):
-    state["memories"] = await load_recent_memories(db=state["db"], user_id=state["user_id"])
+    state["memories"] = await load_recent_memories(db=state["db"], user_id=state["user_id"], chat_id=state["chat_id"], limit=10)
+    print(f"Loaded memories: {state['memories']}")
     return state
 
 
@@ -138,10 +139,10 @@ async def llm_node(state: ChatState):
     delivery_type = state.get("delivery_type") or "vaginal"
     tone = state.get("tone_of_ai") or "empathetic"
     support = state.get("support_type") or "emotional"
-    diet = state.get("dietary_preference") or "no_restriction"
+    diet = state.get("dietary_preferences") or "no_restriction"
 
     if mode == "pregnancy":
-        pregnancy_week = pregnancy_week or 12
+        pregnancy_week = pregnancy_week 
         rules = pregnancy_insights_by_week(pregnancy_week)
         phase = rules["phase"]
 
@@ -176,10 +177,13 @@ Rules:
 - 3–5 bullet points
 - No diagnosis
 - No medication
+
+Language:
+- Respond in: {language}
 """
 
     elif mode == "postpartum":
-        postpartum_day = postpartum_day or 1
+        postpartum_day = postpartum_day 
         rules = postpartum_insights_by_day(postpartum_day, delivery_type)
         phase = rules["phase"]
 
@@ -216,6 +220,9 @@ Rules:
 - 3–5 bullet points
 - No diagnosis
 - No medication
+
+Language:
+- Respond in: {language}
 """
     else:
         raise ValueError(f"Invalid mode: {mode}")
@@ -234,8 +241,8 @@ Rules:
 async def persist_memory(state: ChatState):
     if not state.get("is_emergency"):
         # Save only the message and response content combined
-        memory_content = f"User: {state['message']}\nAssistant: {state['response']}"
-        await save_memory(db=state["db"], user_id=state["user_id"], content=memory_content)
+        memory_content = f"User: {state['message']}\nAI: {state['response']}"
+        await save_memory(db=state["db"], user_id=state["user_id"], chat_id=state["chat_id"], content=memory_content)
     return state
 
 
